@@ -46,13 +46,18 @@ const isLanguageSubject = name => /french|spanish|japanese|chinese|mandarin|te r
 const noviceStages = g => Array.isArray(g.stages) ? NOVICE.filter(s => g.stages.includes(s)) : NOVICE.includes(g.stage) ? [g.stage] : [];
 const guideStageLabel = g => planStages(g).length ? planStages(g).join(' + ') : 'Year ' + g.year;
 // Department names that sit inside a broader Ministry learning area, so Art finds the Visual Arts document, Geography the Social Sciences one, and so on.
+const PEH_SUBJECT = 'Physical Education & Health';
+const isPehSubject = name => [
+  'physical education and health', 'health and physical education',
+  'health and pe', 'pe and health', 'physical education', 'hpe', 'peh'
+].includes(String(name || '').trim().toLowerCase().replace(/\s*&\s*/g, ' and ').replace(/\s+/g, ' '));
 const SUBJECT_ALIAS = {
   'visual arts': ['art', 'visual art', 'art: design', 'art: photography', 'art design', 'art photography', 'painting', 'printmaking', 'design'],
   'technology': ['design and visual communication', 'digital technology', 'fashion design', 'food', 'product design', 'resistant materials', 'hospitality', 'textiles'],
   'social sciences': ['religious education', 'geography', 'history', 'geospatial technology', 'theology and philosophy', 'tourism studies', 'psychology', 'sociology'],
   'health and physical education': ['physical education and health', 'health studies', 'human performance', 'outdoor education', 'physical education', 'health'],
 };
-const subjectAlias = name => { const n = String(name || '').trim().toLowerCase(); return Object.keys(SUBJECT_ALIAS).find(k => SUBJECT_ALIAS[k].includes(n)) || ''; };
+const subjectAlias = name => { const n = String(name || '').trim().toLowerCase(); return isPehSubject(n) ? 'health and physical education' : Object.keys(SUBJECT_ALIAS).find(k => SUBJECT_ALIAS[k].includes(n)) || ''; };
 
 let guides = [], G = null, docs = [], view = 'topic', work = null, banner = null, pendingSaveTimers = new Map(), saveState = 'saved', closed = new Set(), focusDefaultsFor = '', toastTimer = 0;
 let statementFilter = '';
@@ -150,11 +155,11 @@ function toast(t) {
 function guideSubject(g) {
   const raw = String(g.subject || g.discipline || docs.find(d => d.id === g.docId)?.subject || '').trim();
   if (!raw) return 'Uncategorised';
+  // Group legacy PE/Health labels together without changing saved unit data.
+  if (isPehSubject(raw)) return PEH_SUBJECT;
   const n = raw.toLowerCase().replace(/\s+/g,' ');
   const canonical = {
     'maths':'Mathematics', 'math':'Mathematics', 'mathematics and statistics':'Mathematics',
-    'physical education':'Health & PE', 'health and physical education':'Health & PE',
-    'health & physical education':'Health & PE', 'hpe':'Health & PE',
     'visual art':'Visual Arts','art':'Visual Arts',
     'social science':'Social Sciences',
     'english as an additional language':'English as an Additional Language'
@@ -533,7 +538,7 @@ function topicCard() {
     if (matches[0].learningArea === 'The Arts' && arts) G.discipline = arts;
     save();
   }
-  const subjectNames = [...new Set(['Prep','English as an Additional Language',...yd.flatMap(d => [d.subject, ...(d.subjects || [])]).filter(Boolean)])].sort();
+  const subjectNames = [...new Set(['Prep','English as an Additional Language',...yd.flatMap(d => [d.subject, ...(d.subjects || [])]).filter(Boolean)].map(name => isPehSubject(name) ? PEH_SUBJECT : name))].sort();
   const areas = [...new Set(shown.map(d => d.learningArea))].sort();
   const doc = docs.find(d => d.id === G.docId);
   const isArts = doc && doc.learningArea === 'The Arts';
