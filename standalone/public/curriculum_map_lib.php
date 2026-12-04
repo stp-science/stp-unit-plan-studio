@@ -481,10 +481,11 @@ TXT;
 
 /** Curriculum text to ground a generated map: [extract, note]. Junior = Ministry document pages for the first and last junior year; senior = the opening structure pages. */
 const CM_SUBJECT_ALIAS = [
+    'mathematics and statistics' => ['math', 'maths'],
     'visual arts' => ['art', 'visual art', 'art: design', 'art: photography', 'art design', 'art photography', 'painting', 'printmaking', 'design'],
     'technology' => ['design and visual communication', 'digital technology', 'fashion design', 'food', 'food technology', 'food tech', 'food & hospitality', 'product design', 'resistant materials', 'hospitality', 'textiles'],
     'social sciences' => ['religious education', 'geography', 'history', 'geospatial technology', 'theology and philosophy', 'tourism studies', 'psychology', 'sociology'],
-    'health and physical education' => ['physical education and health', 'health studies', 'human performance', 'outdoor education', 'physical education', 'health'],
+    'health and physical education' => ['physical education and health', 'physical education & health', 'health and pe', 'pe and health', 'hpe', 'peh', 'health studies', 'human performance', 'outdoor education', 'physical education', 'health'],
 ];
 
 /** Tries the department's own name first, then the broader Ministry learning area it sits in (Art -> Visual Arts, History -> Social Sciences). */
@@ -949,7 +950,8 @@ function cm_levels_info(PDO $pdo, int $schoolId, int $deptId, string $docId, int
     $doc = cs_catalogue_doc($docId);
     if (!$doc || empty($doc['availableForAi']) || ($doc['kind'] ?? 'curriculum') !== 'curriculum') return ['ok' => false, 'error' => 'Choose a curriculum document.'];
     $docYears = $doc['years'] ?? [7, 8, 9, 10];
-    if (!empty($doc['senior'])) return ['ok' => true, 'mode' => 'years', 'levels' => [], 'active' => []];
+    if (!empty($doc['senior']) || cs_year_statement_bank($docId, $year, $disc))
+        return ['ok' => true, 'mode' => 'years', 'levels' => [], 'active' => []];
     $body = cs_catalogue_evidence(cs_catalogue_content($doc) ?? [], $year);
     foreach ($body['pages'] ?? [] as $pg) {
         $t = (string)($pg['text'] ?? '');

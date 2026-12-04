@@ -257,10 +257,11 @@ async function getCatalogue() {
 }
 // Department names that sit inside a broader Ministry learning area, so Art finds the Visual Arts document, Geography the Social Sciences one, and so on.
 const SUBJECT_ALIAS = {
+  'mathematics and statistics': ['math', 'maths'],
   'visual arts': ['art', 'visual art', 'art: design', 'art: photography', 'art design', 'art photography', 'painting', 'printmaking', 'design'],
-  'technology': ['design and visual communication', 'digital technology', 'fashion design', 'food', 'product design', 'resistant materials', 'hospitality', 'textiles'],
+  'technology': ['design and visual communication', 'digital technology', 'fashion design', 'food', 'food technology', 'food tech', 'food & hospitality', 'product design', 'resistant materials', 'hospitality', 'textiles'],
   'social sciences': ['religious education', 'geography', 'history', 'geospatial technology', 'theology and philosophy', 'tourism studies', 'psychology', 'sociology'],
-  'health and physical education': ['physical education and health', 'health studies', 'human performance', 'outdoor education', 'physical education', 'health'],
+  'health and physical education': ['physical education and health', 'physical education & health', 'health and pe', 'pe and health', 'hpe', 'peh', 'health studies', 'human performance', 'outdoor education', 'physical education', 'health'],
 };
 const subjectAlias = name => { const n = String(name || '').trim().toLowerCase(); return Object.keys(SUBJECT_ALIAS).find(k => SUBJECT_ALIAS[k].includes(n)) || ''; };
 function docFor(name, year, docs) {

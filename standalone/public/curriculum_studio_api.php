@@ -198,6 +198,7 @@ try {
 
     // ------------------------------------------------------------ build the request
     $content = []; $system = ''; $schema = []; $maxTokens = 8000; $detail = $action; $pool = ''; $segs = [];
+    $bank = [];
     $knowledge = $practices = []; $existing = []; $subject = ''; $year = 0; $topic = ''; $duration = '';
     if ($action === 'find') {
         $year = $in['year'] ?? null;
@@ -226,34 +227,41 @@ try {
             if ($stages && ($doc['id'] ?? '') === 'english-as-an-additional-language-stages-2026'
                 && array_diff($stages, ['Stage 1','Stage 2','Stage 3','Stage 4','Stage 5'])) $fail('EAL uses Stage 1–5, not Novice levels.');
             if (!in_array((int)$year, $doc['years'] ?? [7, 8, 9, 10], true)) $fail('That document is for Years ' . implode(', ', $doc['years'] ?? [7, 8, 9, 10]) . '. Choose a matching year or document.');
-            $body = cs_catalogue_evidence(cs_catalogue_content($doc) ?? [], (int)$year);
             $disc = $str($in['discipline'] ?? '', 40);
-            $pages = array_values(array_filter($body['pages'] ?? [], static fn($pg) => $disc === '' || empty($pg['subjects']) || in_array($disc, $pg['subjects'], true)));
-            if (!$pages) $fail('That document has no usable text.');
-            $lv = $stages ?: array_values(array_filter((array)($in['levels'] ?? []), 'is_string'));
-            if ($lv && empty($doc['senior']) && !in_array('*', $lv, true)) {   // a proficiency-based document: only the levels this year uses
-                require_once __DIR__ . '/curriculum_map_lib.php';
-                $byLevel = cm_doc_levels($doc); $keep = [];
-                foreach ($lv as $n) foreach ($byLevel[$n] ?? [] as $lp) $keep[$lp['page'] ?? ''] = true;
-                if ($stages && (count(array_intersect(array_keys($byLevel), $stages)) !== count($stages))) $fail('The curriculum document is missing one or more selected proficiency stages.');
-                if ($keep) $pages = array_values(array_filter($pages, static fn($pg) => isset($keep[$pg['page'] ?? ''])));
+            $bank = $stages ? [] : array_column(cs_year_statement_bank($doc['id'], (int)$year, $disc), null, 'id');
+            if ($bank) {
+                $evidence = "OFFICIAL STATEMENT BANK — Year $year" . ($disc !== '' ? ", $disc" : '') . "\n"
+                    . json_encode(array_values($bank), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            } else {
+                $body = cs_catalogue_evidence(cs_catalogue_content($doc) ?? [], (int)$year);
+                $pages = array_values(array_filter($body['pages'] ?? [], static fn($pg) => $disc === '' || empty($pg['subjects']) || in_array($disc, $pg['subjects'], true)));
+                if (!$pages) $fail('That document has no usable text.');
+                $lv = $stages ?: array_values(array_filter((array)($in['levels'] ?? []), 'is_string'));
+                if ($lv && empty($doc['senior']) && !in_array('*', $lv, true)) {   // a proficiency-based document: only the levels this year uses
+                    require_once __DIR__ . '/curriculum_map_lib.php';
+                    $byLevel = cm_doc_levels($doc); $keep = [];
+                    foreach ($lv as $n) foreach ($byLevel[$n] ?? [] as $lp) $keep[$lp['page'] ?? ''] = true;
+                    if ($stages && (count(array_intersect(array_keys($byLevel), $stages)) !== count($stages))) $fail('The curriculum document is missing one or more selected proficiency stages.');
+                    if ($keep) $pages = array_values(array_filter($pages, static fn($pg) => isset($keep[$pg['page'] ?? ''])));
+                }
+                if (!empty($doc['senior'])) $pages = cs_senior_pages($pages, $topic, 45000);
+                $text = '';
+                foreach ($pages as $pg) $text .= "\n--- " . ($doc['title'] ?? $doc['id']) . ', page ' . ($pg['page'] ?? '?') . " ---\n" . ($pg['text'] ?? '');
+                $pool = cs_flat($text); $segs = cs_segments($text);
+                $evidence = 'CURRICULUM EXTRACT — ' . ($doc['title'] ?? $doc['id']) . ' (' . ($doc['version'] ?? '') . '), ' . ($stage ?: cs_phase_label((int)$year)) . ':' . $text;
             }
-            if (!empty($doc['senior'])) $pages = cs_senior_pages($pages, $topic, 45000);
-            $text = '';
-            foreach ($pages as $pg) $text .= "\n--- " . ($doc['title'] ?? $doc['id']) . ', page ' . ($pg['page'] ?? '?') . " ---\n" . ($pg['text'] ?? '');
-            $pool = cs_flat($text); $segs = cs_segments($text);
-            $evidence = 'CURRICULUM EXTRACT — ' . ($doc['title'] ?? $doc['id']) . ' (' . ($doc['version'] ?? '') . '), ' . ($stage ?: cs_phase_label((int)$year)) . ':' . $text;
         }
         $content[] = ['type' => 'input_text', 'text' => $evidence];
         $languageRef = $str($in['languageReferences'] ?? '', 9000);
         if ($languageRef !== '') $content[] = ['type' => 'input_text',
             'text' => "TEACHER-VERIFIED LANGUAGE REFERENCE (supporting context only, NOT additional Ministry statements):\n" . $languageRef];
+        $findShape = cs_find_shape((bool)$bank);
         $content[] = ['type' => 'input_text', 'text' => "Find the official curriculum statements for this topic.\nLearning stage: " . ($stage ?: 'Year ' . $year) . "\nTopic: $topic\nTeacher's notes: " . ($notes ?: '(none)') .
             "\nTeacher's keyword search terms (relevance hints across curriculum strands only, NOT official statements): " . ($keywords ?: '(none)') .
             "\nConsider source statements from every strand relevant to those keywords. Keep exact official wording, do not invent statements, and do not treat a keyword as evidence in itself." .
-            "\nReturn this shape: " . json_encode(cs_find_shape(), JSON_UNESCAPED_UNICODE)];
-        $system = CS_FIND_RULES;
-        $schema = cs_schema_from_example(cs_find_shape());
+            "\nReturn this shape: " . json_encode($findShape, JSON_UNESCAPED_UNICODE)];
+        $system = $bank ? CS_FIND_BANK_RULES : CS_FIND_RULES;
+        $schema = cs_schema_from_example($findShape);
         $maxTokens = 8000;
         $detail = 'find Y' . $year;
     } else {
@@ -397,11 +405,16 @@ try {
                 $out = ['knowledge' => [], 'practices' => [], 'warnings' => array_values(array_filter((array)($result['warnings'] ?? []), 'is_string')), 'dropped' => 0];
                 foreach (['knowledge' => 'k', 'practices' => 'p'] as $key => $prefix) {
                     $seen = [];
-                    foreach ((array)($result[$key] ?? []) as $s) {
+                    $suggestions = (array)($result[$key] ?? []);
+                    if ($bank) {
+                        [$suggestions, $dropped] = cs_resolve_bank_matches($suggestions, $bank, $key === 'knowledge' ? 'knowledge' : 'practice');
+                        $out['dropped'] += $dropped;
+                    }
+                    foreach ($suggestions as $s) {
                         $text = is_array($s) && is_string($s['text'] ?? null) ? cs_clean($s['text']) : '';
                         $flat = cs_flat($text);
                         if ($flat === '' || isset($seen[$flat])) continue;
-                        if (!cs_in_source($flat, $pool, $segs)) { $out['dropped']++; continue; }   // not in the source: never shown
+                        if (!$bank && !cs_in_source($flat, $pool, $segs)) { $out['dropped']++; continue; }   // not in the source: never shown
                         $seen[$flat] = 1;
                         $out[$key][] = ['id' => $prefix . (count($out[$key]) + 1), 'text' => $text, 'subject' => (string)($s['subject'] ?? ''), 'source' => (string)($s['source'] ?? ''), 'confidence' => max(0, min(100, (int)($s['confidence'] ?? 0))), 'link' => (int)($s['confidence'] ?? 0) >= 60 ? 'strong' : 'loose', 'why' => mb_substr(trim((string)($s['why'] ?? '')), 0, 160)];
                     }
@@ -415,7 +428,9 @@ try {
                 } elseif (!array_filter(array_merge($out['knowledge'], $out['practices']), static fn($x) => $x['link'] === 'strong')) {
                     $out['warnings'][] = 'Suggested links are uncertain. Review the official statement list and tick the knowledge and practices this unit actually teaches.';
                 }
-                if ($out['dropped'] > 0) $out['warnings'][] = $out['dropped'] . ' suggested statement(s) were left out because their wording could not be found exactly in the curriculum text.';
+                if ($out['dropped'] > 0) $out['warnings'][] = $out['dropped'] . ($bank
+                    ? ' suggestion(s) did not match an official statement in this year and subject.'
+                    : ' suggested statement(s) were left out because their wording could not be found exactly in the curriculum text.');
                 $final = $out;
             } else {
                 cs_validate_plan($result);

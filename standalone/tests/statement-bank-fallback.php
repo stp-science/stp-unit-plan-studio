@@ -44,6 +44,25 @@ if (cs_year_statement_bank('arts-sep-2026', 7, 'Physical Education'))
     throw new RuntimeException('Arts fallback mixed an unrelated discipline.');
 if (cs_year_statement_bank('arts-sep-2026', 11, 'Drama'))
     throw new RuntimeException('Junior source was offered for a senior year.');
+// Model responses resolve by ID to canonical source text and cannot cross
+// year, discipline or statement-kind boundaries.
+$musicBank = array_column($music, null, 'id');
+$musicKnowledge = array_values(array_filter($music, static fn($s) => $s['kind'] === 'knowledge'))[0];
+$musicPractice = array_values(array_filter($music, static fn($s) => $s['kind'] === 'practice'))[0];
+$musicYear10 = cs_year_statement_bank('arts-sep-2026', 10, 'Music')[0];
+$dramaYear9 = cs_year_statement_bank('arts-sep-2026', 9, 'Drama')[0];
+[$matches, $dropped] = cs_resolve_bank_matches([
+    ['id' => $musicKnowledge['id'], 'text' => 'Paraphrased text', 'source' => 'Unsupported citation', 'confidence' => 85],
+    ['id' => $musicKnowledge['id']],
+    ['id' => $musicPractice['id']],
+    ['id' => $musicYear10['id']],
+    ['id' => $dramaYear9['id']],
+    ['id' => 'made-up-id'],
+], $musicBank, 'knowledge');
+if (count($matches) !== 1 || $dropped !== 4 || $matches[0]['confidence'] !== 85 ||
+    $matches[0]['text'] !== $musicKnowledge['text'] || $matches[0]['source'] !== $musicKnowledge['source']) {
+    throw new RuntimeException('Prepared matching must return canonical text from the requested year and discipline only.');
+}
 foreach ($counts as $name => $years) echo $name . ': ' . implode(', ', array_map(
     static fn($year, $count) => "Year $year: $count",
     array_keys($years), array_values($years))) . " statements.\n";

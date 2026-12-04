@@ -49,6 +49,13 @@ try {
             $docId = (string)($_GET['doc_id'] ?? ''); $yr = (int)($_GET['year'] ?? 0); $disc = mb_substr((string)($_GET['discipline'] ?? ''), 0, 40);
             if (!in_array($yr, [7, 8, 9, 10, 11, 12, 13], true)) $json(['ok' => false, 'error' => 'Choose a year from 7 to 13.'], 422);
             $level = mb_substr((string)($_GET['level'] ?? ''), 0, 30);
+            if ($level === '' && ($prepared = cs_year_statement_bank($docId, $yr, $disc))) {
+                $items = array_map(static fn($row) => [
+                    'kind' => $row['kind'], 'text' => $row['text'], 'source' => $row['source'],
+                    'heading' => $row['section'] ?: $row['subject'],
+                ], $prepared);
+                $json(['ok' => true, 'complete' => true, 'done' => 1, 'total' => 1, 'items' => $items]);
+            }
             [$kYr, $kDisc] = cm_bank_key($yr, $disc, $level);
             $b = cm_bank_get($pdo, $docId, $kYr, $kDisc);
             if (!$b['total']) {
