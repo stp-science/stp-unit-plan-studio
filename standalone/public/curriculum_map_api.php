@@ -312,10 +312,22 @@ try {
         if (!$map['years']) $json(['ok' => false, 'error' => 'A map needs at least one year.'], 400);
         $data = json_encode($map, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $ver = (int)($in['version'] ?? 0);
+        $hasSavedLinks = cm_has_saved_guide_links($map);
+        if ($hasSavedLinks) cs_setup($pdo); // CREATE TABLE must be outside transactions.
         $pdo->beginTransaction();
-        $cur = $pdo->prepare('SELECT version FROM mis_curriculum_maps WHERE school_id = ? AND department_id = ? FOR UPDATE');
+        $cur = $pdo->prepare('SELECT version, data FROM mis_curriculum_maps WHERE school_id = ? AND department_id = ? FOR UPDATE');
         $cur->execute([$schoolId, $deptId]);
-        $have = $cur->fetchColumn();
+        $prior = $cur->fetch(PDO::FETCH_ASSOC);
+        $have = $prior === false ? false : $prior['version'];
+        if ($hasSavedLinks && ($have === false ? $ver === 0 : (int)$have === $ver)) {
+            $guideStmt = $pdo->prepare('SELECT data FROM mis_topic_guides WHERE id = ? AND school_id = ? AND teacher_id = ?');
+            $problem = cm_check_saved_guide_links($map, $prior ? (json_decode((string)$prior['data'], true) ?: []) : [], $dept['name'],
+                static function (string $guideId) use ($guideStmt, $schoolId, $teacherId) {
+                    $guideStmt->execute([$guideId, $schoolId, $teacherId]);
+                    return json_decode((string)$guideStmt->fetchColumn(), true);
+                });
+            if ($problem !== '') { $pdo->rollBack(); $json(['ok' => false, 'error' => $problem], 422); }
+        }
         if ($have === false) {
             if ($ver !== 0) { $pdo->rollBack(); $json(['ok' => false, 'error' => 'This map no longer exists. Reload the page.', 'conflict' => true], 409); }
             $pdo->prepare('INSERT INTO mis_curriculum_maps (school_id, department_id, data, version, updated_by, updated_at) VALUES (?,?,?,1,?,UTC_TIMESTAMP())')->execute([$schoolId, $deptId, $data, $teacherId]);

@@ -151,6 +151,7 @@ function cm_clean_map($in): array
                     'assess' => isset($seenT[$code]) ? $code : '',
                     'owner' => cm_str($t['owner'] ?? '', 24),
                     'optional' => !empty($t['optional']),
+                    ...(cm_saved_guide_id($t['savedGuideId'] ?? null) ? ['savedGuideId' => $t['savedGuideId']] : []),
                 ];
             }
             $bl = cm_str($b['label'] ?? '', 40);
@@ -160,6 +161,56 @@ function cm_clean_map($in): array
     }
     return ['v' => 1, 'title' => cm_str($in['title'] ?? '', 140), 'whakatauki' => mb_substr(trim((string)($in['whakatauki'] ?? '')), 0, 600), 'notes' => mb_substr(trim((string)($in['notes'] ?? '')), 0, 1200),
         'strands' => $strands, 'assessTypes' => $types, 'years' => $years];
+}
+
+// Overview tiles refer to the original guide; guide storage and visibility stay unchanged.
+function cm_saved_guide_id($id): bool
+{
+    return is_string($id) && preg_match('/^[a-f0-9]{32}$/D', $id) === 1;
+}
+
+function cm_saved_guide_year($label): int
+{
+    return is_string($label) && preg_match('/^(?:Year\s+)?(7|8|9|10|11|12|13)$/iD', trim($label), $m) ? (int)$m[1] : 0;
+}
+
+function cm_saved_guide_matches(array $g, string $department, int $year): bool
+{
+    $subject = ($g['subject'] ?? '') ?: ($g['discipline'] ?? '');
+    return $year > 0 && (int)($g['year'] ?? 0) === $year && empty($g['mapRef']) &&
+        trim((string)($g['topic'] ?? '')) !== '' &&
+        mb_strtolower(cm_str($subject, 200)) === mb_strtolower(cm_str($department, 200));
+}
+
+function cm_has_saved_guide_links(array $map): bool
+{
+    foreach ($map['years'] ?? [] as $y) foreach ($y['blocks'] ?? [] as $b) foreach ($b['topics'] ?? [] as $t)
+        if (!empty($t['savedGuideId'])) return true;
+    return false;
+}
+
+// Re-check new or moved links on the server. Other staff may retain existing links
+// when editing the overview without gaining access to the underlying guide.
+function cm_check_saved_guide_links(array $map, array $old, string $department, callable $findOwnGuide): string
+{
+    $previous = [];
+    foreach ($old['years'] ?? [] as $y) foreach ($y['blocks'] ?? [] as $b) foreach ($b['topics'] ?? [] as $t)
+        if (cm_saved_guide_id($t['savedGuideId'] ?? null))
+            $previous[$t['id']] = [$t['savedGuideId'], cm_saved_guide_year($y['label'] ?? '')];
+
+    $seen = [];
+    foreach ($map['years'] as $y) foreach ($y['blocks'] as $b) foreach ($b['topics'] as $t) {
+        $id = $t['savedGuideId'] ?? '';
+        if (!$id) continue;
+        if (isset($seen[$id])) return 'That saved unit is already linked in this overview.';
+        $seen[$id] = true;
+        $year = cm_saved_guide_year($y['label']);
+        if (($previous[$t['id']] ?? null) === [$id, $year]) continue;
+        $guide = $findOwnGuide($id);
+        if (!is_array($guide) || !cm_saved_guide_matches($guide, $department, $year))
+            return 'Choose a saved standalone unit from this account for the same subject and year.';
+    }
+    return '';
 }
 
 function cm_load(PDO $pdo, int $schoolId, int $deptId): ?array

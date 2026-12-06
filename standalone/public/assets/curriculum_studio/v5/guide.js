@@ -1720,7 +1720,16 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && work) work.ctl.abor
       view='library';
       renderList(); renderMain(true);
     }
-    if (q.get('new-eal')) { history.replaceState(null, '', location.pathname + '?guide=1'); newEalGuide(); }
+    if (q.has('saved')) {
+      const id = q.get('saved');
+      if (/^[a-f0-9]{32}$/.test(id) && guides.some(g=>g.id===id)) open(id);
+      else {
+        banner={kind:'err',text:'This saved plan is not available under this login. It may belong to another account or have been deleted.'};
+        renderMain(true);
+        mainEl.prepend(bannerEl());
+      }
+    }
+    else if (q.get('new-eal')) { history.replaceState(null, '', location.pathname + '?guide=1'); newEalGuide(); }
     else if (q.get('new-prep')) { history.replaceState(null, '', location.pathname + '?guide=1'); newPrepGuide(); }
     else if (q.get('blank')) { history.replaceState(null, '', location.pathname + '?guide=1'); newGuide(); }
     else if (q.get('topic')) {   // arriving from the curriculum map: reopen the guide for that topic, or start one with the topic filled in

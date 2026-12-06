@@ -218,6 +218,7 @@ function findTopic(id) {
   return null;
 }
 function guideUrl(y, t) {
+  if (t.savedGuideId) return CM.guide + '?' + new URLSearchParams({guide:'1', saved:t.savedGuideId});
   return CM.guide + '?' + new URLSearchParams({guide: '1', new: '1', subject: S.dept.name, year: String(yearOf(y.label)), stage: isEalDept() ? ealStageOf(y.label) : noviceOf(y.label), topic: t.title, dept: S.dept.id, mt: t.id});
 }
 function counts() {
@@ -889,14 +890,14 @@ function topicEditor(y, b, t, isNew) {
   const strand = h('select', {}, h('option', {value: ''}, 'No strand'), ...S.map.strands.map(s => h('option', {value: s.id, selected: s.id === t.strand}, s.name)));
   const assess = h('select', {}, h('option', {value: ''}, 'None'), ...S.map.assessTypes.map(a => h('option', {value: a.code, selected: a.code === t.assess}, a.code + (a.label ? ' · ' + a.label : ''))));
   const optional = h('input', {type: 'checkbox'}); optional.checked = !!t.optional;
-  const where = h('select', {}, ...S.map.years.flatMap((yy, yi) => yy.blocks.map((bb, bi) => h('option', {value: yy.id + '|' + bb.id, selected: bb.id === b.id}, yy.label + ' · ' + termName(yy, bb)))));
+  const where = h('select', {}, ...S.map.years.flatMap((yy, yi) => (t.savedGuideId && yy !== y ? [] : yy.blocks).map((bb, bi) => h('option', {value: yy.id + '|' + bb.id, selected: bb.id === b.id}, yy.label + ' · ' + termName(yy, bb)))));
   openModal(isNew ? 'Add a unit' : 'Edit unit', h('div', {},
     field('Unit', title),
     h('div', {class: 'cm-row2'}, field('Strand', strand), field('Assessment', assess)),
     field('Where', where),
     h('label', {class: 'f', style: 'display:flex;gap:8px;align-items:center'}, optional, 'Optional, only if time allows'),
     isNew ? null : statementsPanel(y, t)),
-  [!isNew ? h('button', {class: 'cm-btn danger', type: 'button', style: 'margin-right:auto', onclick: () => { b.topics = b.topics.filter(x => x.id !== t.id); closeModal(); changed(); }}, 'Delete') : null,
+  [!isNew ? h('button', {class: 'cm-btn danger', type: 'button', style: 'margin-right:auto', onclick: () => { b.topics = b.topics.filter(x => x.id !== t.id); closeModal(); changed(); }}, t.savedGuideId ? 'Remove from overview' : 'Delete') : null,
    !isNew ? h('a', {class: 'cm-btn', href: guideUrl(y, t)}, 'Unit plan') : null,
    h('button', {class: 'cm-btn', type: 'button', onclick: closeModal}, 'Cancel'),
    h('button', {class: 'cm-btn pri', type: 'button', onclick: () => {
@@ -996,7 +997,7 @@ function chip(y, b, t) {
       bar.setAttribute('aria-expanded', now ? 'true' : 'false'); body.hidden = !now; paintBar(t.id);
       if (now) fillTopicStatements(body, y, b, t);
     }});
-  const wrap = h('div', {class: 'cm-tw', 'data-t': t.id, style: st ? strandStyle(st.color) : ''}, el, bar, body);
+  const wrap = h('div', {class: 'cm-tw', 'data-t': t.id, style: st ? strandStyle(st.color) : ''}, el, t.savedGuideId ? h('a',{class:'cm-txe cm-txg',href:guideUrl(y,t)},'Open saved plan →') : null, bar, body);
   tiles.set(t.id, {y, b, t, bar, body, wrap});
   paintBar(t.id);
   if (open) fillTopicStatements(body, y, b, t);
@@ -1014,7 +1015,7 @@ function fillTopicStatements(body, y, b, t) {
     };
     const open = () => S.edit ? topicEditor(y, b, t, false) : topicDetails(y, b, t);
     const acts = [h('button', {type: 'button', class: 'cm-txe', onclick: open}, mine.length ? 'Review and change' : 'Choose statements')];
-    if (mine.length) acts.push(h('a', {class: 'cm-txe cm-txg', href: guideUrl(y, t), title: 'Start the unit plan for this unit from these statements'}, 'Draft unit plan →'));
+    if (t.savedGuideId || mine.length) acts.push(h('a', {class: 'cm-txe cm-txg', href: guideUrl(y, t), title: t.savedGuideId ? 'Open the original saved unit plan' : 'Start the unit plan for this unit from these statements'}, t.savedGuideId ? 'Open saved unit plan →' : 'Draft unit plan →'));
     if (!isPrepDepartment() && !isEalDept() && state === 'todo' && eligible(y)) acts.push(h('button', {type: 'button', class: 'cm-txe', disabled: !!S.run, onclick: () => matchAll([t.id])}, '✨ Match with AI'));
     if (!isPrepDepartment() && !isEalDept() && state === 'attn') acts.push(h('button', {type: 'button', class: 'cm-txe', disabled: !!S.run, onclick: () => matchAll([t.id])}, 'Try the AI again'), h('button', {type: 'button', class: 'cm-txe', onclick: () => recordMatch(t.id, 'done', 0, 'Reviewed: no statements apply.')}, 'None apply: mark as done'));
     body.replaceChildren(
@@ -1025,16 +1026,61 @@ function fillTopicStatements(body, y, b, t) {
       h('div', {class: 'cm-txa'}, ...acts));
   }).catch(() => body.replaceChildren(h('p', {class: 'cm-txn'}, 'Could not load the statements.')));
 }
+// Keep subject and year filtering consistent with the server. Proficiency
+// stages have different placement rules and are deliberately not treated as years.
+const savedLinkYear = label => Number(/^(?:Year\s+)?(7|8|9|10|11|12|13)$/i.exec(String(label || '').trim())?.[1] || 0);
+const savedSubject = label => String(label || '').trim().replace(/\s+/gu,' ').toLowerCase();
+function linkSavedUnit(y, b) {
+  const year = savedLinkYear(y.label), department = S.dept;
+  if (!S.edit || !year || !department) return;
+  const select = h('select', {disabled:true,'aria-label':'Saved unit plan'});
+  const status = h('p', {class:'hint',role:'status'}, 'Loading your saved unit plans…');
+  const choices = new Map();
+  const add = h('button', {type:'button',class:'cm-btn pri',disabled:true,onclick:()=>{
+    const g = choices.get(select.value);
+    if (!g || S.dept?.id !== department.id || !S.map?.years.includes(y) || !y.blocks.includes(b)) return;
+    if (b.topics.length >= 30) { status.textContent='This term already has the maximum of 30 units.'; return; }
+    if (S.map.years.some(row=>row.blocks.some(block=>block.topics.some(t=>t.savedGuideId===g.id)))) {
+      status.textContent='That plan is already linked in this overview.';return;
+    }
+    b.topics.push({id:uid(),title:Array.from(g.topic.trim()).slice(0,120).join(''),strand:'',assess:'',optional:false,savedGuideId:g.id});
+    closeModal();
+    changed();
+  }}, 'Add to overview');
+  select.addEventListener('change',()=>{add.disabled=!choices.has(select.value);});
+  openModal('Add existing unit to ' + y.label + ' · ' + termName(y,b), h('div', {},
+    h('p', {}, 'This adds a link to the original saved plan. It does not copy the plan or change its sharing permissions.'),
+    field('Saved unit plan', select), status),
+    [h('button',{type:'button',class:'cm-btn',onclick:closeModal},'Cancel'),add], true);
+  const dialog=modalEl;
+  fetch(CM.studio+'?action=list', {credentials:'same-origin',cache:'no-store'}).then(r=>r.json()).then(r=>{
+    if(modalEl!==dialog)return;
+    if(!r.ok || !Array.isArray(r.guides)) throw Error('Saved unit plans could not be loaded.');
+    const linked = new Set(S.map.years.flatMap(row=>row.blocks.flatMap(block=>block.topics.map(t=>t.savedGuideId))));
+    for(const g of r.guides) if (/^[a-f0-9]{32}$/.test(g?.id) && typeof g.topic==='string' && g.topic.trim() &&
+      Number(g.year)===year && !g.mapRef && !linked.has(g.id) &&
+      savedSubject(g.subject||g.discipline)===savedSubject(department.name)) choices.set(g.id,g);
+    if(!choices.size){status.textContent='No unlinked standalone plans for this subject and year are saved under this login.';return;}
+    select.replaceChildren(h('option',{value:''},'Choose a saved unit'),...Array.from(choices.values(),g=>h('option',{value:g.id},g.topic.trim())));
+    select.disabled=false;
+    status.textContent='Choose a plan to add it to this term.';
+    select.focus();
+  }).catch(()=>{
+    if(modalEl===dialog)status.textContent='Saved unit plans could not be loaded. Close this box and try again.';
+  });
+}
+
 function cell(y, b) {
   const el = h('div', {class: 'cm-cell'}, ...b.topics.map(t => chip(y, b, t)),
     !b.topics.length && !S.edit ? h('div', {class: 'cm-empty-cell'}, '—') : null,
+    S.edit && savedLinkYear(y.label) ? h('button', {class:'cm-add',type:'button',onclick:()=>linkSavedUnit(y,b)},'＋ Add existing unit') : null,
     S.edit ? h('button', {class: 'cm-add', type: 'button', onclick: () => topicEditor(y, b, {id: uid(), title: '', strand: '', assess: '', optional: false}, true)}, '＋ Unit') : null);
   if (S.edit) {
     el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('over'); });
     el.addEventListener('dragleave', () => el.classList.remove('over'));
     el.addEventListener('drop', e => {
       e.preventDefault(); el.classList.remove('over');
-      const f = findTopic(e.dataTransfer.getData('text/plain')); if (!f || f.b === b) return;
+      const f = findTopic(e.dataTransfer.getData('text/plain')); if (!f || f.b === b || (f.t.savedGuideId && f.y !== y)) return;
       f.b.topics.splice(f.i, 1); b.topics.push(f.t); changed();
     });
   }
